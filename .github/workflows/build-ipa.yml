@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -19,39 +19,13 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install deps
-        run: flutter pub get
-
-      - name: Recreate iOS platform
+      - name: Create iOS platform
         run: |
-          rm -rf ios
           flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
+          flutter pub get
 
-      - name: Restore custom Podfile
-        run: |
-          # Nếu file Podfile mày tạo ở bước 2 chưa được copy, thì copy đè vào
-          cp ios/Podfile ios/Podfile.bak || true
-
-      - name: Pod install
-        run: |
-          cd ios
-          pod install --repo-update
-          cd ..
-
-      - name: Patch Xcode project to strip code signing
-        run: |
-          python3 -c "
-          import re, pathlib
-          p = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
-          s = p.read_text()
-          s = re.sub(r'DEVELOPMENT_TEAM = \"?[A-Z0-9]+\"?;', '', s)
-          s = re.sub(r'CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;', s)
-          s = re.sub(r'CODE_SIGN_IDENTITY = \"[^\"]*\";', 'CODE_SIGN_IDENTITY = \"\";', s)
-          s = s.replace('CODE_SIGNING_REQUIRED = YES;', 'CODE_SIGNING_REQUIRED = NO;')
-          s = s.replace('CODE_SIGNING_ALLOWED = YES;', 'CODE_SIGNING_ALLOWED = NO;')
-          p.write_text(s)
-          print('Xcode project patched successfully')
-          "
+      - name: Analyze
+        run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
 
       - name: Build iOS (no codesign)
         run: flutter build ios --release --no-codesign

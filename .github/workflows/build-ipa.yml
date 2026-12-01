@@ -25,19 +25,26 @@ jobs:
             flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
           fi
 
-      - name: Inject Info.plist keys
+      - name: Patch Xcode project to strip code signing
         run: |
-          PLIST=ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:1 string UIInterfaceOrientationLandscapeLeft" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:2 string UIInterfaceOrientationLandscapeRight" "$PLIST"
-
-      - name: Flutter doctor
-        run: flutter doctor -v
+          python3 -c "
+          import re, pathlib
+          p = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
+          if not p.exists():
+              print('project.pbxproj not found'); exit(1)
+          s = p.read_text()
+          # Xoa development team
+          s = re.sub(r'DEVELOPMENT_TEAM = \"?[A-Z0-9]+\"?;', 'DEVELOPMENT_TEAM = \"\";', s)
+          # Chuyen sang manual signing
+          s = re.sub(r'CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;', s)
+          # Ep tat signing o cap project
+          s = s.replace('CODE_SIGNING_REQUIRED = YES;', 'CODE_SIGNING_REQUIRED = NO;')
+          s = s.replace('CODE_SIGNING_ALLOWED = YES;', 'CODE_SIGNING_ALLOWED = NO;')
+          # Xoa identity
+          s = re.sub(r'CODE_SIGN_IDENTITY = \"[^\"]*\";', '', s)
+          p.write_text(s)
+          print('Xcode project patched successfully')
+          "
 
       - name: Install deps
         run: flutter pub get
@@ -48,29 +55,18 @@ jobs:
           pod install --repo-update
           cd ..
 
-      - name: Build and Package Unsigned IPA
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package IPA
         run: |
-          # 1. Dùng Flutter tạo file cấu hình (không build)
-          flutter build ios --config-only --release
-          
-          # 2. Gọi thẳng xcodebuild, ép bỏ qua toàn bộ signing
-          cd ios
-          xcodebuild -workspace Runner.xcworkspace \
-            -scheme Runner \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath ../build/ios \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-            
-          cd ..
-          # 3. Đóng gói file .app thành .ipa
           mkdir -p Payload
-          cp -R build/ios/Build/Products/Release-iphoneos/Runner.app Payload/
+          cp -R build/ios/iphoneos/Runner.app Payload/
           ditto -c -k --sequesterRsrc --keepParent Payload app-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+          ls -lh app-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
         with:
           name: app-unsigned-ipa
           path: app-unsigned.ipa

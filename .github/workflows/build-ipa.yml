@@ -25,27 +25,6 @@ jobs:
             flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
           fi
 
-      - name: Patch Xcode project to strip code signing
-        run: |
-          python3 -c "
-          import re, pathlib
-          p = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
-          if not p.exists():
-              print('project.pbxproj not found'); exit(1)
-          s = p.read_text()
-          # Xoa development team
-          s = re.sub(r'DEVELOPMENT_TEAM = \"?[A-Z0-9]+\"?;', 'DEVELOPMENT_TEAM = \"\";', s)
-          # Chuyen sang manual signing
-          s = re.sub(r'CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;', s)
-          # Ep tat signing o cap project
-          s = s.replace('CODE_SIGNING_REQUIRED = YES;', 'CODE_SIGNING_REQUIRED = NO;')
-          s = s.replace('CODE_SIGNING_ALLOWED = YES;', 'CODE_SIGNING_ALLOWED = NO;')
-          # Xoa identity
-          s = re.sub(r'CODE_SIGN_IDENTITY = \"[^\"]*\";', '', s)
-          p.write_text(s)
-          print('Xcode project patched successfully')
-          "
-
       - name: Install deps
         run: flutter pub get
 
@@ -55,20 +34,35 @@ jobs:
           pod install --repo-update
           cd ..
 
-      - name: Build iOS (no codesign)
-        run: flutter build ios --release --no-codesign
+      # Bước 1: Chỉ chạy config, không build
+      - name: Prepare Flutter framework
+        run: flutter build ios --config-only --release --no-codesign
 
+      # Bước 2: Dùng xcodebuild gốc của Apple, ép tắt ký code
+      - name: Compile with Xcode (bypass Flutter sign check)
+        run: |
+          cd ios
+          xcodebuild -workspace Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ../build/ios \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          cd ..
+
+      # Bước 3: Đóng gói
       - name: Package IPA
         run: |
           mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
+          cp -R build/ios/Build/Products/Release-iphoneos/Runner.app Payload/
           ditto -c -k --sequesterRsrc --keepParent Payload app-unsigned.ipa
           ls -lh app-unsigned.ipa
 
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: app-unsigned-ipa
           path: app-unsigned.ipa
           if-no-files-found: error
-          retention-days: 30

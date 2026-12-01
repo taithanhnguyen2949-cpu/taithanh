@@ -48,16 +48,28 @@ jobs:
           pod install --repo-update
           cd ..
 
-      - name: Build iOS (no codesign)
-        run: flutter build ios --release --no-codesign
-
-      - name: Package IPA
+      - name: Build and Package Unsigned IPA
         run: |
+          # 1. Dùng Flutter tạo file cấu hình (không build)
+          flutter build ios --config-only --release
+          
+          # 2. Gọi thẳng xcodebuild, ép bỏ qua toàn bộ signing
+          cd ios
+          xcodebuild -workspace Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ../build/ios \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+            
+          cd ..
+          # 3. Đóng gói file .app thành .ipa
           mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
+          cp -R build/ios/Build/Products/Release-iphoneos/Runner.app Payload/
           ditto -c -k --sequesterRsrc --keepParent Payload app-unsigned.ipa
-          ls -lh app-unsigned.ipa
-
       - uses: actions/upload-artifact@v4
         with:
           name: app-unsigned-ipa

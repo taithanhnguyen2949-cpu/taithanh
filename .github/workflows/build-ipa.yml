@@ -22,17 +22,21 @@ jobs:
       - name: Install deps
         run: flutter pub get
 
-      # BƯỚC QUYẾT ĐỊNH: Xóa thư mục ios lỗi và sinh lại từ đầu
       - name: Recreate iOS platform
         run: |
           rm -rf ios
           flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
 
-      # Tự động chèn config ép Swift 5.0 vào Podfile vừa sinh
       - name: Patch Podfile for Swift 5 compatibility
         run: |
-          cat << 'EOF' >> ios/Podfile
-          
+          python3 -c "
+          import re, pathlib
+          p = pathlib.Path('ios/Podfile')
+          s = p.read_text()
+          # Xóa block post_install cũ (nếu có) để tránh trùng lặp
+          s = re.sub(r'post_install do \|installer\|.*?\nend\n', '', s, flags=re.DOTALL)
+          # Thêm block post_install mới đã hợp nhất
+          s += '''
           post_install do |installer|
             installer.pods_project.targets.each do |target|
               flutter_additional_ios_build_settings(target)
@@ -42,7 +46,9 @@ jobs:
               end
             end
           end
-          EOF
+          '''
+          p.write_text(s)
+          "
 
       - name: Pod install
         run: |

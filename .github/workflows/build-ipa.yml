@@ -16,38 +16,47 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5' # Khóa cứng bản này để tương thích Xcode 16
           channel: stable
           cache: true
 
-      - name: Generate iOS platform if missing
-        run: |
-          if [ ! -d "ios" ]; then
-            flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
-          fi
+      - name: Install deps
+        run: flutter pub get
 
-      - name: Install deps & Pods
+      # BƯỚC QUYẾT ĐỊNH: Xóa thư mục ios lỗi và sinh lại từ đầu
+      - name: Recreate iOS platform
         run: |
-          flutter pub get
+          rm -rf ios
+          flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
+
+      # Tự động chèn config ép Swift 5.0 vào Podfile vừa sinh
+      - name: Patch Podfile for Swift 5 compatibility
+        run: |
+          cat << 'EOF' >> ios/Podfile
+          
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              flutter_additional_ios_build_settings(target)
+              target.build_configurations.each do |config|
+                config.build_settings['SWIFT_VERSION'] = '5.0'
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+              end
+            end
+          end
+          EOF
+
+      - name: Pod install
+        run: |
           cd ios
           pod install --repo-update
           cd ..
 
-      - name: Clean stale Flutter config
-        run: |
-          rm -f ios/Flutter/Generated.xcconfig
-          rm -f ios/Flutter/flutter_export_environment.sh
-
       - name: Regenerate Flutter config
         run: flutter build ios --config-only --release --no-codesign
 
-      - name: Compile with Xcode (Bypass Flutter completely)
+      - name: Compile with Xcode
         run: |
-          # Export đường dẫn Flutter để script ngầm của Xcode tìm thấy
           export FLUTTER_ROOT=$(dirname $(dirname $(which flutter)))
-          
           cd ios
-          # Cấp quyền thực thi cho mọi script do Flutter sinh ra
           find Flutter -name "*.sh" -exec chmod +x {} \;
           
           xcodebuild -workspace Runner.xcworkspace \

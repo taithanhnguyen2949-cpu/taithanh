@@ -73,9 +73,9 @@ class AbyssResolver {
 
       // abyss nhét ciphertext vào một trong các biến này
       final pats = [
-        RegExp(r'data\s*=\s*["\']([A-Za-z0-9+/=]+)["\']'),
-        RegExp(r'sources\s*:\s*["\']([A-Za-z0-9+/=]{40,})["\']'),
-        RegExp(r'const\s+\w+\s*=\s*["\']([A-Za-z0-9+/=]{40,})["\']'),
+        RegExp(r'''data\s*=\s*["']([A-Za-z0-9+/=]+)["']'''),
+        RegExp(r'''sources\s*:\s*["']([A-Za-z0-9+/=]{40,})["']'''),
+        RegExp(r'''const\s+\w+\s*=\s*["']([A-Za-z0-9+/=]{40,})["']'''),
       ];
       String? cipher;
       for (final p in pats) {

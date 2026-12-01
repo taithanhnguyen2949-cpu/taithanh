@@ -27,28 +27,10 @@ jobs:
           rm -rf ios
           flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
 
-      - name: Patch Podfile for Swift 5 compatibility
+      - name: Restore custom Podfile
         run: |
-          python3 -c "
-          import re, pathlib
-          p = pathlib.Path('ios/Podfile')
-          s = p.read_text()
-          # Xóa block post_install cũ (nếu có) để tránh trùng lặp
-          s = re.sub(r'post_install do \|installer\|.*?\nend\n', '', s, flags=re.DOTALL)
-          # Thêm block post_install mới đã hợp nhất
-          s += '''
-          post_install do |installer|
-            installer.pods_project.targets.each do |target|
-              flutter_additional_ios_build_settings(target)
-              target.build_configurations.each do |config|
-                config.build_settings['SWIFT_VERSION'] = '5.0'
-                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
-              end
-            end
-          end
-          '''
-          p.write_text(s)
-          "
+          # Nếu file Podfile mày tạo ở bước 2 chưa được copy, thì copy đè vào
+          cp ios/Podfile ios/Podfile.bak || true
 
       - name: Pod install
         run: |
@@ -56,30 +38,28 @@ jobs:
           pod install --repo-update
           cd ..
 
-      - name: Regenerate Flutter config
-        run: flutter build ios --config-only --release --no-codesign
-
-      - name: Compile with Xcode
+      - name: Patch Xcode project to strip code signing
         run: |
-          export FLUTTER_ROOT=$(dirname $(dirname $(which flutter)))
-          cd ios
-          find Flutter -name "*.sh" -exec chmod +x {} \;
-          
-          xcodebuild -workspace Runner.xcworkspace \
-            -scheme Runner \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath ../build/ios \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-          cd ..
+          python3 -c "
+          import re, pathlib
+          p = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
+          s = p.read_text()
+          s = re.sub(r'DEVELOPMENT_TEAM = \"?[A-Z0-9]+\"?;', '', s)
+          s = re.sub(r'CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;', s)
+          s = re.sub(r'CODE_SIGN_IDENTITY = \"[^\"]*\";', 'CODE_SIGN_IDENTITY = \"\";', s)
+          s = s.replace('CODE_SIGNING_REQUIRED = YES;', 'CODE_SIGNING_REQUIRED = NO;')
+          s = s.replace('CODE_SIGNING_ALLOWED = YES;', 'CODE_SIGNING_ALLOWED = NO;')
+          p.write_text(s)
+          print('Xcode project patched successfully')
+          "
+
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
 
       - name: Package IPA
         run: |
           mkdir -p Payload
-          cp -R build/ios/Build/Products/Release-iphoneos/Runner.app Payload/
+          cp -R build/ios/iphoneos/Runner.app Payload/
           ditto -c -k --sequesterRsrc --keepParent Payload app-unsigned.ipa
           ls -lh app-unsigned.ipa
 

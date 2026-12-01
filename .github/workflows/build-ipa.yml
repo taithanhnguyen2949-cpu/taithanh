@@ -16,6 +16,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.24.5' # Khóa cứng bản này để tương thích Xcode 16
           channel: stable
           cache: true
 
@@ -25,23 +26,30 @@ jobs:
             flutter create --platforms=ios --org com.manuel --project-name animetvn_app .
           fi
 
-      - name: Install deps
-        run: flutter pub get
-
-      - name: Pod install
+      - name: Install deps & Pods
         run: |
+          flutter pub get
           cd ios
           pod install --repo-update
           cd ..
 
-      # Bước 1: Chỉ chạy config, không build
-      - name: Prepare Flutter framework
+      - name: Clean stale Flutter config
+        run: |
+          rm -f ios/Flutter/Generated.xcconfig
+          rm -f ios/Flutter/flutter_export_environment.sh
+
+      - name: Regenerate Flutter config
         run: flutter build ios --config-only --release --no-codesign
 
-      # Bước 2: Dùng xcodebuild gốc của Apple, ép tắt ký code
-      - name: Compile with Xcode (bypass Flutter sign check)
+      - name: Compile with Xcode (Bypass Flutter completely)
         run: |
+          # Export đường dẫn Flutter để script ngầm của Xcode tìm thấy
+          export FLUTTER_ROOT=$(dirname $(dirname $(which flutter)))
+          
           cd ios
+          # Cấp quyền thực thi cho mọi script do Flutter sinh ra
+          find Flutter -name "*.sh" -exec chmod +x {} \;
+          
           xcodebuild -workspace Runner.xcworkspace \
             -scheme Runner \
             -configuration Release \
@@ -53,7 +61,6 @@ jobs:
             build
           cd ..
 
-      # Bước 3: Đóng gói
       - name: Package IPA
         run: |
           mkdir -p Payload
